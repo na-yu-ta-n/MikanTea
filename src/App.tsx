@@ -23,6 +23,23 @@ type DialogKind = "profile" | "settings" | "add" | "peer" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
+const APP_VERSION = "1.0.2";
+
+function isNewerVersion(latestTag: string, current: string): boolean {
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, "")
+      .split(".")
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(latestTag);
+  const b = parse(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
 export default function App() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [locale, setLocaleState] = useState<Locale | null>(null);
@@ -35,6 +52,7 @@ export default function App() {
   const [activePk, setActivePk] = useState<string | null>(null);
   const [savedPort, setSavedPort] = useState<number | null>(null);
   const [savedForwardedPort, setSavedForwardedPort] = useState<number | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string } | null>(null);
   const [activePort, setActivePort] = useState<number | null>(null);
   const [nostrRelays, setNostrRelays] = useState<string[]>([]);
   const [onlinePeers, setOnlinePeers] = useState<Set<string>>(new Set());
@@ -121,6 +139,26 @@ export default function App() {
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("https://api.github.com/repos/na-yu-ta-n/MikanTea/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { tag_name?: string; html_url?: string } | null) => {
+        if (cancelled || !data?.tag_name || !data?.html_url) return;
+        if (isNewerVersion(data.tag_name, APP_VERSION)) {
+          setUpdateInfo({ version: data.tag_name, url: data.html_url });
+        }
+      })
+      .catch(() => {
+        /* ignore offline / rate-limit errors */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   /* ───────── Real-time P2P events ───────── */
 
@@ -529,6 +567,30 @@ export default function App() {
       )}
 
       <Toast message={toast} />
+      {updateInfo && (
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-2.5 text-xs shadow-lg">
+          <span>
+            {effectiveLocale === "ja"
+              ? `新しいバージョン (${updateInfo.version}) が公開されています`
+              : `New version (${updateInfo.version}) is available`}
+          </span>
+          <a
+            href={updateInfo.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-accent hover:underline"
+          >
+            {effectiveLocale === "ja" ? "ダウンロード" : "Download"}
+          </a>
+          <button
+            onClick={() => setUpdateInfo(null)}
+            aria-label="close"
+            className="text-muted hover:text-ink"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

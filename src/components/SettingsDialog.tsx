@@ -57,6 +57,7 @@ export default function SettingsDialog({
   const [forwardedMode, setForwardedMode] = useState<"off" | "on">(savedForwardedPort ? "on" : "off");
   const [forwardedText, setForwardedText] = useState(savedForwardedPort ? String(savedForwardedPort) : "");
   const [forwardedError, setForwardedError] = useState<string | null>(null);
+  const [syncLocalPort, setSyncLocalPort] = useState(true);
   const [nat, setNat] = useState<NatDiagnosis | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [relayInput, setRelayInput] = useState("");
@@ -94,8 +95,20 @@ export default function SettingsDialog({
       port = n;
     }
     const err = await onApplyForwardedPort(port);
-    if (err) setForwardedError(err);
-    else onToast(t.settings.forwardedPortApplied);
+    if (err) {
+      setForwardedError(err);
+      return;
+    }
+    if (port !== null && syncLocalPort) {
+      const localErr = await onApplyPort(port);
+      if (localErr) {
+        setForwardedError(localErr);
+        return;
+      }
+      setPortMode("custom");
+      setPortText(String(port));
+    }
+    onToast(t.settings.forwardedPortApplied);
   };
 
   const diagnose = async () => {
@@ -247,6 +260,21 @@ export default function SettingsDialog({
                 {t.settings.portApply}
               </Button>
             </div>
+            {forwardedMode === "on" && (
+              <label className="flex items-center gap-2 text-xs text-muted select-none cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncLocalPort}
+                  onChange={(e) => setSyncLocalPort(e.target.checked)}
+                  className="rounded border-line"
+                />
+                <span>
+                  {locale === "ja"
+                    ? "ローカル待ち受けUDPポートも同じ番号に合わせる"
+                    : "Also bind local listening UDP port to the same number"}
+                </span>
+              </label>
+            )}
             {forwardedError && <p className="text-xs text-danger">{forwardedError}</p>}
           </div>
 
@@ -266,6 +294,10 @@ export default function SettingsDialog({
                   <p className="mt-0.5 font-mono text-[11px] text-muted">
                     {locale === "ja" ? "外部アドレス: " : "External: "}
                     {nat.mapped_addrs.length > 0 ? nat.mapped_addrs.join(", ") : "-"}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[10px] text-muted/80">
+                    {locale === "ja" ? "使用STUN: " : "STUN: "}
+                    stun.l.google.com:19302, stun1.l.google.com:19302, stun2.l.google.com:19302, stun.cloudflare.com:3478, stun.nextcloud.com:443
                   </p>
                 </div>
                 {nat.relays && (
