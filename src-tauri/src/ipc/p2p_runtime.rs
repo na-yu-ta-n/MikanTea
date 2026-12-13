@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 use crate::core_crypto::{decode_hex, encode_hex, verify_domain_signature};
 use crate::core_p2p::{
     chat_signing_payload, write_frame, WireMessage, CHAT_SIG_DOMAIN,
@@ -467,6 +467,12 @@ pub async fn start_p2p_node(
     let punch_socket = udp_socket.try_clone().map_err(|e| e.to_string())?;
     *state.punch_socket.lock().await = Some(punch_socket.try_clone().map_err(|e| e.to_string())?);
 
+    // Probe STUN BEFORE handing the socket to quinn, otherwise quinn's recv loop steals STUN replies.
+    let (nat_type, stun_res) =
+        tauri::async_runtime::spawn_blocking(move || probe_nat_on_socket(&probe_socket))
+            .await
+            .unwrap_or((NatType::Unknown, Vec::new()));
+
     if let Ok(store) = db(&app) {
         *state.nostr_relays.lock().await = load_relays_from_store(&store);
     }
@@ -495,10 +501,7 @@ pub async fn start_p2p_node(
     tauri::async_runtime::spawn(async move {
         let mut list: Vec<String> = Vec::new();
         let ipv6_ok = probe_ipv6_capable();
-        let (nat_type, stun_res) =
-            tauri::async_runtime::spawn_blocking(move || probe_nat_on_socket(&probe_socket))
-                .await
-                .unwrap_or((NatType::Unknown, Vec::new()));
+
         if let Some(fp) = forwarded_port.filter(|p| *p > 0) {
             for a in &stun_res {
                 let s = SocketAddr::new(a.ip(), fp).to_string();
