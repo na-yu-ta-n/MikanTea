@@ -159,11 +159,17 @@ fn parse_hex_32(hex: &str) -> Result<[u8; 32], String> {
 pub async fn create_invite_ticket(
     state: State<'_, P2pState>,
     profile: PublicProfile,
+    compact: Option<bool>,
 ) -> Result<String, String> {
-    if !state.addrs_ready.load(Ordering::SeqCst) {
+    let is_compact = compact.unwrap_or(false);
+    if !is_compact && !state.addrs_ready.load(Ordering::SeqCst) {
         let _ = tokio::time::timeout(Duration::from_secs(6), state.addrs_notify.notified()).await;
     }
-    let addrs = state.gathered_addrs.lock().await.clone();
+    let addrs = if is_compact { Vec::new() } else { state.gathered_addrs.lock().await.clone() };
+    let mut profile = profile;
+    if is_compact {
+        profile.avatar_data_url = None;
+    }
     let identity = load_identity_from_keychain()?;
     InviteTicket::sign(&identity, addrs, profile)?.encode()
 }

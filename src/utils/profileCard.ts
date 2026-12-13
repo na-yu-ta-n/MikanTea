@@ -1,3 +1,5 @@
+import jsQR from "jsqr";
+import QRCode from "qrcode";
 import logoUrl from "../assets/app-icon.png";
 import type { Profile } from "../types";
 
@@ -49,32 +51,50 @@ function injectTextChunk(png: Uint8Array, keyword: string, text: string): Uint8A
   return out;
 }
 
-/** Reads the invite code out of a profile card PNG. Returns null if the file has none. */
+/** Reads the invite code out of a profile card image (PNG tEXt chunk first, then QR code pixels). */
 export async function extractInviteFromPng(file: Blob): Promise<string | null> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) {
-    return null;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const dec = new TextDecoder();
-  let offset = 8;
-  while (offset + 12 <= bytes.length) {
-    const length = view.getUint32(offset, false);
-    const type = dec.decode(bytes.subarray(offset + 4, offset + 8));
-    const start = offset + 8;
-    const end = start + length;
-    if (end + 4 > bytes.length) break;
-    if (type === "tEXt") {
-      const data = bytes.subarray(start, end);
-      const nul = data.indexOf(0);
-      if (nul > 0 && dec.decode(data.subarray(0, nul)) === KEYWORD) {
-        return dec.decode(data.subarray(nul + 1)).trim();
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const dec = new TextDecoder();
+    let offset = 8;
+    while (offset + 12 <= bytes.length) {
+      const length = view.getUint32(offset, false);
+      const type = dec.decode(bytes.subarray(offset + 4, offset + 8));
+      const start = offset + 8;
+      const end = start + length;
+      if (end + 4 > bytes.length) break;
+      if (type === "tEXt") {
+        const data = bytes.subarray(start, end);
+        const nul = data.indexOf(0);
+        if (nul > 0 && dec.decode(data.subarray(0, nul)) === KEYWORD) {
+          return dec.decode(data.subarray(nul + 1)).trim();
+        }
       }
+      if (type === "IEND") break;
+      offset = end + 4;
     }
-    if (type === "IEND") break;
-    offset = end + 4;
   }
-  return null;
+
+  // Fallback: decode QR code from image pixels (works even after SNS recompression strips metadata)
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0);
+    const imgData = ctx.getImageData(0, 0, bmp.width, bmp.height);
+    const qr = jsQR(imgData.data, bmp.width, bmp.height);
+    if (qr?.data && qr.data.startsWith("mikan1:")) {
+      return qr.data.trim();
+    }
+    return null;
+  } finally {
+    bmp.close();
+  }
 }
 
 /* ───────────── Card drawing ───────────── */
@@ -149,7 +169,8 @@ export async function generateProfileCardPng(
   profile: Profile,
   seed: string,
   inviteCode: string,
-  labels: CardLabels
+  labels: CardLabels,
+  qrCodeText?: string
 ): Promise<Blob> {
   await document.fonts?.ready;
   const canvas = document.createElement("canvas");
@@ -228,9 +249,30 @@ export async function generateProfileCardPng(
   ctx.arc(ax + AV / 2, ay + AV / 2, AV / 2, 0, Math.PI * 2);
   ctx.stroke();
 
+  // QR code on the right side (survives SNS recompression / metadata stripping)
+  const QR_SIZE = 210;
+  const qx = W - 96 - QR_SIZE;
+  const qy = 200;
+  const qrCanvas = document.createElement("canvas");
+  await QRCode.toCanvas(qrCanvas, qrCodeText || inviteCode, {
+    width: QR_SIZE,
+    margin: 2,
+    errorCorrectionLevel: "M",
+    color: { dark: "#1f2937", light: "#ffffff" },
+  });
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  roundRect(ctx, qx - 8, qy - 8, QR_SIZE + 16, QR_SIZE + 16, 16);
+  ctx.fill();
+  ctx.strokeStyle = "#f3e4d0";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.drawImage(qrCanvas, qx, qy, QR_SIZE, QR_SIZE);
+  ctx.restore();
+
   // Name (shrinks to fit) and bio
   const tx = ax + AV + 52;
-  const tw = W - 96 - tx;
+  const tw = qx - 36 - tx;
   let size = 68;
   const name = profile.displayName.trim() || "—";
   do {

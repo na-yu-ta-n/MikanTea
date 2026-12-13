@@ -26,8 +26,8 @@ export const api = {
   importBackup: (srcPath: string, password: string) =>
     invoke<string>("import_encrypted_backup", { srcPath, password }),
 
-  createInvite: (profile: Profile) =>
-    invoke<string>("create_invite_ticket", { profile }),
+  createInvite: (profile: Profile, compact = false) =>
+    invoke<string>("create_invite_ticket", { profile, compact }),
   addContact: (raw: string) => invoke<Contact>("add_contact_from_code", { raw }),
   setNickname: (pk: string, nickname: string | null) =>
     invoke<void>("set_contact_nickname", { pk, nickname }),

@@ -263,7 +263,7 @@ export function AddFriendDialog({
         <input
           ref={fileRef}
           type="file"
-          accept="image/png"
+          accept="image/*"
           className="hidden"
           onChange={(e) => {
             void loadCard(e.target.files?.[0]);
@@ -313,11 +313,18 @@ export function ShareProfileDialog({
     let url: string | null = null;
     (async () => {
       try {
-        const c = await api.createInvite(profile);
-        const blob = await generateProfileCardPng(profile, selfPk, c, {
-          label: t.share.cardLabel,
-          footer: t.share.cardFooter,
-        });
+        const c = await api.createInvite(profile, false);
+        const compact = await api.createInvite(profile, true);
+        const blob = await generateProfileCardPng(
+          profile,
+          selfPk,
+          c,
+          {
+            label: t.share.cardLabel,
+            footer: t.share.cardFooter,
+          },
+          compact
+        );
         if (cancelled) return;
         url = URL.createObjectURL(blob);
         setCode(c);
