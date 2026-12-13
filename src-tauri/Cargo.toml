@@ -1,0 +1,57 @@
+[package]
+name = "mikan-tea-party"
+version = "0.1.0"
+description = "Serverless 1-on-1 P2P Chat & Large File Direct Transfer Client"
+authors = ["MikanTeaParty Contributors"]
+license = "AGPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "mikan_tea_party_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io", "io-util"] }
+
+# Cryptography & Key Management
+ed25519-dalek = { version = "2", features = ["rand_core", "pkcs8"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+k256 = { version = "0.13", features = ["schnorr"] }
+sha2 = "0.10"
+bip39 = "2"
+blake3 = "1"
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+zeroize = { version = "1", features = ["derive"] }
+
+# P2P / QUIC / NAT Traversal (Future TURN-ready abstraction)
+quinn = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = "0.13"
+base64 = "0.22"
+igd-next = { version = "0.15", features = ["aio_tokio"] }
+mdns-sd = "0.11"
+if-addrs = "0.13"
+socket2 = "0.5"
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+futures-util = "0.3"
+
+# Serialization & Streaming
+postcard = { version = "1", features = ["alloc"] }
+tar = "0.4"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+# Local Storage & Keychain (OS-native credential stores, never mock fallback)
+rusqlite = { version = "0.32", features = ["bundled"] }
+keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native-sync-persistent", "crypto-rust"] }
+fs2 = "0.4"

@@ -1,0 +1,107 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens. Warm paper + slate ink + mikan orange, taken from the app icon.
+   Dark mode follows the OS setting. */
+:root {
+  --c-bg: 250 247 242;
+  --c-surface: 255 255 255;
+  --c-subtle: 243 238 230;
+  --c-line: 229 222 211;
+  --c-ink: 38 46 56;
+  --c-muted: 118 124 133;
+  --c-accent: 240 128 30;
+  --c-accent-fg: 255 255 255;
+  --c-accent-soft: 253 238 221;
+  --c-danger: 214 66 56;
+  --c-danger-soft: 252 233 231;
+  --c-success: 34 150 90;
+  --c-warn: 176 104 8;
+  --c-warn-soft: 254 243 219;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-bg: 27 33 41;
+    --c-surface: 36 43 53;
+    --c-subtle: 46 54 65;
+    --c-line: 62 71 83;
+    --c-ink: 240 238 233;
+    --c-muted: 160 166 175;
+    --c-accent: 247 148 52;
+    --c-accent-fg: 32 22 10;
+    --c-accent-soft: 70 52 36;
+    --c-danger: 245 112 102;
+    --c-danger-soft: 77 43 43;
+    --c-success: 84 202 140;
+    --c-warn: 240 180 80;
+    --c-warn-soft: 70 56 30;
+    color-scheme: dark;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg font-sans text-ink antialiased;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* App chrome is not selectable; message text and form fields are. */
+#root {
+  user-select: none;
+}
+.selectable,
+input,
+textarea {
+  user-select: text;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--c-accent));
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--c-line));
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop-in 0.16s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop-in {
+    animation: none;
+  }
+}
