@@ -34,6 +34,7 @@ export default function App() {
   const [history, setHistory] = useState<Record<string, ChatRecord[]>>({});
   const [activePk, setActivePk] = useState<string | null>(null);
   const [savedPort, setSavedPort] = useState<number | null>(null);
+  const [savedForwardedPort, setSavedForwardedPort] = useState<number | null>(null);
   const [activePort, setActivePort] = useState<number | null>(null);
   const [nostrRelays, setNostrRelays] = useState<string[]>([]);
   const [onlinePeers, setOnlinePeers] = useState<Set<string>>(new Set());
@@ -56,22 +57,25 @@ export default function App() {
   /* ───────── Startup ───────── */
 
   /** (Re)start the P2P node. Falls back to an automatic port if the chosen one is unavailable. */
-  const startNode = useCallback(async (pk: string, port: number | null): Promise<string | null> => {
-    try {
-      setActivePort(await api.startNode(pk, port));
-      setOnlinePeers(new Set(await api.getOnlinePeers()));
-      return null;
-    } catch (e) {
-      if (port !== null) {
-        try {
-          setActivePort(await api.startNode(pk, null));
-        } catch {
-          /* node stays offline; chat history is still usable */
+  const startNode = useCallback(
+    async (pk: string, port: number | null, forwardedPort: number | null = null): Promise<string | null> => {
+      try {
+        setActivePort(await api.startNode(pk, port, forwardedPort));
+        setOnlinePeers(new Set(await api.getOnlinePeers()));
+        return null;
+      } catch (e) {
+        if (port !== null) {
+          try {
+            setActivePort(await api.startNode(pk, null, forwardedPort));
+          } catch {
+            /* node stays offline; chat history is still usable */
+          }
         }
+        return errCode(e);
       }
-      return errCode(e);
-    }
-  }, []);
+    },
+    []
+  );
 
   const enterReady = useCallback(
     async (b: Bootstrap, loc: Locale) => {
@@ -85,9 +89,10 @@ export default function App() {
       setContacts(b.contacts);
       setHistory(Object.fromEntries(histories));
       setSavedPort(b.udpPort);
+      setSavedForwardedPort(b.forwardedPort);
       setNostrRelays(b.nostrRelays ?? []);
       setPhase("ready");
-      void startNode(b.publicKeyHex, b.udpPort);
+      void startNode(b.publicKeyHex, b.udpPort, b.forwardedPort);
     },
     [startNode]
   );
@@ -242,10 +247,18 @@ export default function App() {
   };
 
   const applyPort = async (port: number | null): Promise<string | null> => {
-    const err = await startNode(selfPk, port);
+    const err = await startNode(selfPk, port, savedForwardedPort);
     if (err) return err === "port_unavailable" ? t.settings.portUnavailable : t.common.genericError;
     await api.saveSetting("udp_port", String(port ?? 0));
     setSavedPort(port);
+    return null;
+  };
+
+  const applyForwardedPort = async (port: number | null): Promise<string | null> => {
+    const err = await startNode(selfPk, savedPort, port);
+    if (err) return t.common.genericError;
+    await api.saveSetting("forwarded_port", String(port ?? 0));
+    setSavedForwardedPort(port);
     return null;
   };
 
@@ -506,6 +519,8 @@ export default function App() {
           savedPort={savedPort}
           activePort={activePort}
           onApplyPort={applyPort}
+          savedForwardedPort={savedForwardedPort}
+          onApplyForwardedPort={applyForwardedPort}
           relays={nostrRelays}
           onSaveRelays={saveRelays}
           onToast={showToast}

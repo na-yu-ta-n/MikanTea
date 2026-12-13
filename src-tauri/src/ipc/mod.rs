@@ -226,6 +226,7 @@ pub struct Bootstrap {
     pub profile: Option<PublicProfile>,
     pub locale: Option<String>,
     pub udp_port: Option<u16>,
+    pub forwarded_port: Option<u16>,
     pub nostr_relays: Vec<String>,
     pub contacts: Vec<PeerRecord>,
 }

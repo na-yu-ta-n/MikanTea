@@ -28,6 +28,8 @@ export default function SettingsDialog({
   savedPort,
   activePort,
   onApplyPort,
+  savedForwardedPort,
+  onApplyForwardedPort,
   relays,
   onSaveRelays,
   onToast,
@@ -41,6 +43,8 @@ export default function SettingsDialog({
   activePort: number | null;
   /** Resolves to an error message, or null on success. */
   onApplyPort: (port: number | null) => Promise<string | null>;
+  savedForwardedPort: number | null;
+  onApplyForwardedPort: (port: number | null) => Promise<string | null>;
   relays: string[];
   onSaveRelays: (next: string[]) => Promise<void>;
   onToast: (msg: string) => void;
@@ -50,6 +54,9 @@ export default function SettingsDialog({
   const [portMode, setPortMode] = useState<"auto" | "custom">(savedPort ? "custom" : "auto");
   const [portText, setPortText] = useState(savedPort ? String(savedPort) : "");
   const [portError, setPortError] = useState<string | null>(null);
+  const [forwardedMode, setForwardedMode] = useState<"off" | "on">(savedForwardedPort ? "on" : "off");
+  const [forwardedText, setForwardedText] = useState(savedForwardedPort ? String(savedForwardedPort) : "");
+  const [forwardedError, setForwardedError] = useState<string | null>(null);
   const [nat, setNat] = useState<NatDiagnosis | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [relayInput, setRelayInput] = useState("");
@@ -73,6 +80,22 @@ export default function SettingsDialog({
     const err = await onApplyPort(port);
     if (err) setPortError(err);
     else onToast(t.settings.portApplied);
+  };
+
+  const applyForwardedPort = async () => {
+    setForwardedError(null);
+    let port: number | null = null;
+    if (forwardedMode === "on") {
+      const n = Number(forwardedText);
+      if (!Number.isInteger(n) || n < 1 || n > 65535) {
+        setForwardedError(t.settings.forwardedPortInvalid);
+        return;
+      }
+      port = n;
+    }
+    const err = await onApplyForwardedPort(port);
+    if (err) setForwardedError(err);
+    else onToast(t.settings.forwardedPortApplied);
   };
 
   const diagnose = async () => {
@@ -191,14 +214,78 @@ export default function SettingsDialog({
           {portError && <p className="text-xs text-danger">{portError}</p>}
           {activePort && <p className="text-xs text-muted">{t.settings.portCurrent(activePort)}</p>}
 
+          <div className="space-y-2 border-t border-line pt-3">
+            <div className="text-sm font-semibold">{t.settings.forwardedPortTitle}</div>
+            <p className="text-xs leading-relaxed text-muted">{t.settings.forwardedPortBody}</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-subtle p-1">
+              {(["off", "on"] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => {
+                    setForwardedMode(m);
+                    setForwardedError(null);
+                  }}
+                  className={`rounded-lg py-2 text-sm font-semibold transition ${
+                    forwardedMode === m ? "bg-surface shadow-card" : "text-muted hover:text-ink"
+                  }`}
+                >
+                  {m === "off" ? t.settings.forwardedPortOff : t.settings.forwardedPortOn}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              {forwardedMode === "on" && (
+                <input
+                  className={inputClass}
+                  inputMode="numeric"
+                  value={forwardedText}
+                  placeholder={t.settings.forwardedPortPlaceholder}
+                  onChange={(e) => setForwardedText(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                />
+              )}
+              <Button variant="primary" onClick={() => void applyForwardedPort()}>
+                {t.settings.portApply}
+              </Button>
+            </div>
+            {forwardedError && <p className="text-xs text-danger">{forwardedError}</p>}
+          </div>
+
           <div className="border-t border-line pt-3">
             <Button variant="secondary" disabled={diagnosing} onClick={() => void diagnose()}>
               {diagnosing ? t.settings.diagnosing : t.settings.diagnose}
             </Button>
             {nat && (
-              <p className="mt-3 rounded-xl bg-surface p-3 text-sm leading-relaxed">
-                {t.settings.natResult[nat.nat_type] ?? t.settings.natResult.Unknown}
-              </p>
+              <div className="mt-3 space-y-2 rounded-xl bg-surface p-3 text-xs leading-relaxed">
+                <div>
+                  <div className="font-semibold">
+                    {locale === "ja" ? "1. STUN / NAT 診断" : "1. STUN / NAT Check"} ({nat.nat_type})
+                  </div>
+                  <p className="mt-0.5 text-muted">
+                    {t.settings.natResult[nat.nat_type] ?? t.settings.natResult.Unknown}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-muted">
+                    {locale === "ja" ? "外部アドレス: " : "External: "}
+                    {nat.mapped_addrs.length > 0 ? nat.mapped_addrs.join(", ") : "-"}
+                  </p>
+                </div>
+                {nat.relays && (
+                  <div className="border-t border-line pt-2">
+                    <div className="font-semibold">
+                      {locale === "ja" ? "2. Nostr リレー接続テスト" : "2. Nostr Relay Check"}
+                    </div>
+                    <ul className="mt-1 space-y-1">
+                      {nat.relays.map((r) => (
+                        <li key={r.url} className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                          <span className="truncate">{r.url}</span>
+                          <span className={r.ok ? "text-emerald-600 font-semibold" : "text-danger font-semibold"}>
+                            {r.ok ? "OK" : `NG${r.error ? ` (${r.error})` : ""}`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

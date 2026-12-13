@@ -516,11 +516,48 @@ pub fn check_receive_space(dest_dir: String, required_bytes: u64) -> Result<bool
 
 // ───────────────────────── Network & P2P Node ─────────────────────────
 
+#[derive(serde::Serialize)]
+pub struct RelayCheckResult {
+    pub url: String,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct NetworkDiagnosis {
+    #[serde(flatten)]
+    pub nat: NatDiagnosis,
+    pub relays: Vec<RelayCheckResult>,
+}
+
 #[tauri::command]
-pub async fn diagnose_network() -> Result<NatDiagnosis, String> {
-    tauri::async_runtime::spawn_blocking(diagnose_nat)
+pub async fn diagnose_network(state: State<'_, P2pState>) -> Result<NetworkDiagnosis, String> {
+    let relays = state.nostr_relays.lock().await.clone();
+    let mut set = tokio::task::JoinSet::new();
+    for url in relays {
+        set.spawn(async move {
+            let res = tokio::time::timeout(
+                std::time::Duration::from_secs(4),
+                crate::core_signaling::connect_relay_ws(&url),
+            )
+            .await;
+            match res {
+                Ok(Ok(_)) => RelayCheckResult { url, ok: true, error: None },
+                Ok(Err(e)) => RelayCheckResult { url, ok: false, error: Some(e.to_string()) },
+                Err(_) => RelayCheckResult { url, ok: false, error: Some("timeout".to_string()) },
+            }
+        });
+    }
+    let mut relay_results = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(r) = res {
+            relay_results.push(r);
+        }
+    }
+    let nat = tauri::async_runtime::spawn_blocking(diagnose_nat)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(NetworkDiagnosis { nat, relays: relay_results })
 }
 
 

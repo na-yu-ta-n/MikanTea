@@ -16,7 +16,29 @@ use k256::schnorr::SigningKey as SchnorrSigningKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Message},
+};
+
+pub async fn connect_relay_ws(
+    url: &str,
+) -> Result<
+    (
+        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        tokio_tungstenite::tungstenite::handshake::client::Response,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
+    let mut req = url.into_client_request()?;
+    req.headers_mut().insert(
+        "User-Agent",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            .parse()
+            .unwrap(),
+    );
+    connect_async(req).await
+}
 
 /// Default public Nostr relays used for ephemeral, zero-server peer online discovery.
 pub const DEFAULT_NOSTR_RELAYS: &[&str] = &[
@@ -259,7 +281,7 @@ pub async fn publish_to_nostr_relays(
             continue;
         }
         if let Ok(Ok((mut ws, _))) =
-            tokio::time::timeout(Duration::from_secs(3), connect_async(url)).await
+            tokio::time::timeout(Duration::from_secs(3), connect_relay_ws(url)).await
         {
             if ws.send(Message::Text(req_frame.clone().into())).await.is_ok() {
                 let _ = tokio::time::timeout(Duration::from_millis(800), ws.next()).await;
@@ -288,7 +310,7 @@ pub async fn poll_nostr_relays(relays: &[String], topic_hex: &str) -> Vec<Signal
             continue;
         }
         if let Ok(Ok((mut ws, _))) =
-            tokio::time::timeout(Duration::from_secs(3), connect_async(url)).await
+            tokio::time::timeout(Duration::from_secs(3), connect_relay_ws(url)).await
         {
             if ws.send(Message::Text(sub_req.clone().into())).await.is_ok() {
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(2);

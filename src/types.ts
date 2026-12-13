@@ -25,6 +25,7 @@ export interface Bootstrap {
   profile: Profile | null;
   locale: string | null;
   udpPort: number | null;
+  forwardedPort: number | null;
   nostrRelays: string[];
   contacts: Contact[];
 }
@@ -70,6 +71,7 @@ export interface NatDiagnosis {
   nat_type: string;
   mapped_addrs: string[];
   can_direct_p2p: boolean;
+  relays?: { url: string; ok: boolean; error?: string | null }[];
 }
 
 export const contactName = (c: Contact): string => c.nickname?.trim() || c.displayName;

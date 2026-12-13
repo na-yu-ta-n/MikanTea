@@ -27,12 +27,18 @@ pub fn get_bootstrap(app: AppHandle) -> Result<Bootstrap, String> {
         .map_err(|e| e.to_string())?
         .and_then(|v| v.parse::<u16>().ok())
         .filter(|p| *p > 0);
+    let forwarded_port = store
+        .get_setting("forwarded_port")
+        .map_err(|e| e.to_string())?
+        .and_then(|v| v.parse::<u16>().ok())
+        .filter(|p| *p > 0);
     let nostr_relays = load_relays_from_store(&store);
     Ok(Bootstrap {
         public_key_hex,
         profile,
         locale: store.get_setting("locale").map_err(|e| e.to_string())?,
         udp_port,
+        forwarded_port,
         nostr_relays,
         contacts: store.list_contacts().map_err(|e| e.to_string())?,
     })
@@ -64,7 +70,7 @@ pub async fn save_nostr_relays(
 
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: String) -> Result<(), String> {
-    if !matches!(key.as_str(), "locale" | "udp_port") {
+    if !matches!(key.as_str(), "locale" | "udp_port" | "forwarded_port") {
         return Err("unknown setting".into());
     }
     db(&app)?.set_setting(&key, &value).map_err(|e| e.to_string())

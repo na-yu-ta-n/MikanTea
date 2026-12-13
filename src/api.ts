@@ -11,7 +11,7 @@ import type {
 /** Typed wrappers around every backend command. The UI talks to Rust only through here. */
 export const api = {
   bootstrap: () => invoke<Bootstrap>("get_bootstrap"),
-  saveSetting: (key: "locale" | "udp_port", value: string) =>
+  saveSetting: (key: "locale" | "udp_port" | "forwarded_port", value: string) =>
     invoke<void>("save_setting", { key, value }),
   saveNostrRelays: (relays: string[]) =>
     invoke<string[]>("save_nostr_relays", { relays }),
@@ -55,8 +55,8 @@ export const api = {
     invoke<boolean>("check_receive_space", { destDir, requiredBytes }),
 
   diagnose: () => invoke<NatDiagnosis>("diagnose_network"),
-  startNode: (publicKeyHex: string, udpPort: number | null) =>
-    invoke<number>("start_p2p_node", { publicKeyHex, udpPort }),
+  startNode: (publicKeyHex: string, udpPort: number | null, forwardedPort: number | null = null) =>
+    invoke<number>("start_p2p_node", { publicKeyHex, udpPort, forwardedPort }),
 };
 
 /** Backend errors arrive as plain strings (short codes such as "invalid_code"). */

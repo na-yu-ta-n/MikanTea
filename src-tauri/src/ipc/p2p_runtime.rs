@@ -436,6 +436,7 @@ pub async fn start_p2p_node(
     state: State<'_, P2pState>,
     public_key_hex: String,
     udp_port: Option<u16>,
+    forwarded_port: Option<u16>,
 ) -> Result<u16, String> {
     if let Some(prev_stop) = state.stop_flag.lock().await.take() {
         prev_stop.store(true, Ordering::SeqCst);
@@ -498,6 +499,14 @@ pub async fn start_p2p_node(
             tauri::async_runtime::spawn_blocking(move || probe_nat_on_socket(&probe_socket))
                 .await
                 .unwrap_or((NatType::Unknown, Vec::new()));
+        if let Some(fp) = forwarded_port.filter(|p| *p > 0) {
+            for a in &stun_res {
+                let s = SocketAddr::new(a.ip(), fp).to_string();
+                if !list.contains(&s) {
+                    list.push(s);
+                }
+            }
+        }
         for a in stun_res {
             let s = a.to_string();
             if !list.contains(&s) {
