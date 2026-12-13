@@ -3,12 +3,88 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
 import { multiRemote as multiremote } from 'webdriverio';
 
 const BINARY_PATH = process.env.MIKAN_BINARY || 'D:\\nayu-cargo-target\\debug\\mikan-tea-party.exe';
 const CARGO_BIN = path.join(os.homedir(), '.cargo', 'bin');
 const TAURI_DRIVER = path.join(CARGO_BIN, 'tauri-driver.exe');
+
+async function saveCardFromStartScreen(browser) {
+  await (await browser.$('//button[contains(., "カード画像で渡す")]')).click();
+  const img = await browser.$('//div[@role="dialog"]//img[@alt="プロフィールカード"]');
+  await img.waitForDisplayed({ timeout: 15000 });
+  await browser.waitUntil(
+    async () => (await browser.execute((el) => el.complete && el.naturalWidth > 0, img)) === true,
+    { timeout: 10000, timeoutMsg: 'Profile card preview image failed to render (broken image)' }
+  );
+  const downloads = path.join(os.homedir(), 'Downloads');
+  const before = new Set(fs.readdirSync(downloads));
+  await (await browser.$('//div[@role="dialog"]//button[contains(., "画像を保存")]')).click();
+  let saved = null;
+  for (let i = 0; i < 20 && !saved; i++) {
+    await sleep(500);
+    saved = fs.readdirSync(downloads).find((f) => !before.has(f) && /^MikanTea-.*\.png$/.test(f)) ?? null;
+  }
+  assert.ok(saved, 'Profile card PNG should be saved into the Downloads folder');
+  await (await browser.$('//div[@role="dialog"]//button[@aria-label="close"]')).click();
+  return path.join(downloads, saved);
+}
+function readCardInvite(png) {
+  let off = 8;
+  while (off + 12 <= png.length) {
+    const len = png.readUInt32BE(off);
+    const type = png.toString('ascii', off + 4, off + 8);
+    if (type === 'tEXt') {
+      const data = png.subarray(off + 8, off + 8 + len);
+      const nul = data.indexOf(0);
+      if (data.toString('utf8', 0, nul) === 'MikanTeaInvite') return data.toString('utf8', nul + 1);
+    }
+    if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  return null;
+}
+
+function makePng(w, h, pixel) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'ascii');
+    data.copy(out, 8);
+    out.writeUInt32BE(crc(out.subarray(4, 8 + data.length)), 8 + data.length);
+    return out;
+  };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = pixel(x, y);
+      raw.set([r & 255, g & 255, b & 255], y * (w * 3 + 1) + 1 + x * 3);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -178,13 +254,52 @@ async function run() {
     ]);
     console.log('Onboarding completed for both users.');
 
-    console.log('Step 2: Copying invite codes from UserA and UserB...');
-    const inviteCode = await copyInviteCode(userA);
-    const inviteCodeB = await copyInviteCode(userB);
-    assert.notStrictEqual(inviteCode, inviteCodeB, 'UserA and UserB invite codes must be different');
-    console.log(`Invite codes copied (A=${inviteCode.length}, B=${inviteCodeB.length}).`);
+    console.log('Step 2: Alice and Bob each save their profile card image from the start screen...');
+    const avatarFile = path.join(baseTmp, 'avatar.png');
+    fs.writeFileSync(avatarFile, makePng(160, 160, (x, y) => [40 + x, 120 + (y >> 1), 200 - (x >> 1)]));
+    await (await userA.$('button[title="プロフィールを編集"]')).click();
+    const photoInput = await userA.$('//div[@role="dialog"]//input[@type="file"]');
+    await userA.execute((el) => { el.style.display = 'block'; }, photoInput);
+    await photoInput.addValue(avatarFile);
+    const bioArea = await userA.$('//div[@role="dialog"]//textarea');
+    await bioArea.setValue('ミカンと紅茶が好きです。プロフィールカードの表示確認用のやや長い自己紹介です。');
+    await (await userA.$('//div[@role="dialog"]//button[contains(., "保存") and not(@disabled)]')).click();
+    await sleep(800);
 
-    console.log('Step 3: Testing invalid invite code (1 char modified) on UserB...');
+    // The real entry point for a first-time user: the "send as a card image" button on the start screen.
+    await (await userA.$('//button[contains(., "カード画像で渡す")]')).click();
+    const cardImg = await userA.$('//div[@role="dialog"]//img[@alt="プロフィールカード"]');
+    await cardImg.waitForDisplayed({ timeout: 15000 });
+    await userA.waitUntil(
+      async () => (await userA.execute((el) => el.complete && el.naturalWidth > 0, cardImg)) === true,
+      { timeout: 10000, timeoutMsg: 'Profile card preview image failed to render (broken image)' }
+    );
+    const shotDir = process.env.MIKAN_SHOT_DIR || path.join(os.tmpdir(), 'mikan-card-shots');
+    fs.mkdirSync(shotDir, { recursive: true });
+    await userA.saveScreenshot(path.join(shotDir, 'share-dialog.png'));
+
+    const downloads = path.join(os.homedir(), 'Downloads');
+    const before = new Set(fs.readdirSync(downloads));
+    await (await userA.$('//div[@role="dialog"]//button[contains(., "画像を保存")]')).click();
+    let savedCard = null;
+    for (let i = 0; i < 20 && !savedCard; i++) {
+      await sleep(500);
+      savedCard = fs.readdirSync(downloads).find((f) => !before.has(f) && /^MikanTea-.*\.png$/.test(f)) ?? null;
+    }
+    assert.ok(savedCard, 'Profile card PNG should be saved into the Downloads folder');
+    const savedPath = path.join(downloads, savedCard);
+    fs.copyFileSync(savedPath, path.join(shotDir, 'saved-card.png'));
+    const inviteCode = readCardInvite(fs.readFileSync(savedPath));
+    assert.ok(inviteCode && inviteCode.startsWith('mikan1:'), 'Saved PNG must embed the invite code');
+    await (await userA.$('//div[@role="dialog"]//button[@aria-label="close"]')).click();
+
+    const bobCardPath = await saveCardFromStartScreen(userB);
+    const inviteCodeB = readCardInvite(fs.readFileSync(bobCardPath));
+    assert.ok(inviteCodeB && inviteCodeB.startsWith('mikan1:'), 'Bob card must embed his invite code');
+    assert.notStrictEqual(inviteCode, inviteCodeB, 'UserA and UserB invite codes must be different');
+    console.log(`Cards saved (${savedCard}, ${path.basename(bobCardPath)}); Alice code len=${inviteCode.length}, Bob code len=${inviteCodeB.length}.`);
+
+    console.log('Step 3: Bob rejects a tampered code and an image without an invite code...');
     const addFriendBtnB = await userB.$('button[aria-label*="友だち"], button[title*="友だち"]');
     await addFriendBtnB.click();
 
@@ -197,33 +312,43 @@ async function run() {
     const submitAddBtnB = await userB.$('//div[@role="dialog"]//button[contains(., "追加") and not(@disabled)]');
     await submitAddBtnB.waitForClickable({ timeout: 5000 });
     await submitAddBtnB.click();
-
-    // Expect error message
     const errorEl = await userB.$('//*[contains(@class, "text-danger") or contains(., "署名") or contains(., "無効") or contains(., "エラー")]');
     await errorEl.waitForDisplayed({ timeout: 5000 });
     console.log('Tampered invite code was rejected as expected.');
 
-    console.log('Step 4: Adding valid invite code on UserB, and UserB invite code on UserA...');
-    await inviteInputB.click();
-    await userB.keys(['Control', 'a']);
-    setClipboardText(inviteCode);
-    await userB.keys(['Control', 'v']);
-    await sleep(300);
-    await submitAddBtnB.waitForClickable({ timeout: 5000 });
-    await submitAddBtnB.click();
-    await sleep(1000);
+    const bobFile = await userB.$('//div[@role="dialog"]//input[@type="file"]');
+    await userB.execute((el) => { el.style.display = 'block'; }, bobFile);
+    const plainPng = path.join(baseTmp, 'plain.png');
+    fs.writeFileSync(plainPng, makePng(8, 8, () => [255, 160, 0]));
+    await bobFile.addValue(plainPng);
+    await (await userB.$('//div[@role="dialog"]//*[contains(., "招待コードが入っていません")]')).waitForDisplayed({ timeout: 5000 });
+    console.log('Image without an invite code was rejected with a clear message.');
 
-    const addFriendBtnA = await userA.$('button[aria-label*="友だち"], button[title*="友だち"]');
-    await addFriendBtnA.click();
-    const inviteInputA = await userA.$('textarea, input[placeholder*="招待"], input[type="text"]');
-    await inviteInputA.waitForDisplayed({ timeout: 5000 });
-    await inviteInputA.click();
-    setClipboardText(inviteCodeB);
-    await userA.keys(['Control', 'v']);
-    await sleep(300);
-    const submitAddBtnA = await userA.$('//div[@role="dialog"]//button[contains(., "追加") and not(@disabled)]');
-    await submitAddBtnA.waitForClickable({ timeout: 5000 });
-    await submitAddBtnA.click();
+    console.log('Step 4: Bob and Alice register each other ONLY from the card images...');
+    setClipboardText('clipboard-is-NOT-an-invite-code'); // registration below must not depend on the clipboard
+    await bobFile.addValue(savedPath);
+    await (await userB.$('//div[@role="dialog"]//*[contains(., "読み込みました")]')).waitForDisplayed({ timeout: 5000 });
+    // The loaded CARD IMAGE is shown; the raw invite-code text box is gone (so it can't be a paste-the-code registration).
+    await (await userB.$('//div[@role="dialog"]//img[@alt="読み込んだカード画像"]')).waitForDisplayed({ timeout: 5000 });
+    assert.strictEqual(await (await userB.$('//div[@role="dialog"]//textarea')).isExisting(), false, 'No code text box while a card image is loaded');
+    await sleep(500);
+    await userB.saveScreenshot(path.join(shotDir, 'add-dialog-with-card.png'));
+    await (await userB.$('//div[@role="dialog"]//button[contains(., "追加する") and not(@disabled)]')).click();
+    await (await userB.$('//*[contains(., "Alice さんを追加しました")]')).waitForDisplayed({ timeout: 8000 });
+    fs.rmSync(savedPath, { force: true });
+    console.log('Bob added Alice from the card image (shown as "Alice" with the photo-card flow).');
+
+    await (await userA.$('button[aria-label*="友だち"], button[title*="友だち"]')).click();
+    const aliceFile = await userA.$('//div[@role="dialog"]//input[@type="file"]');
+    await userA.execute((el) => { el.style.display = 'block'; }, aliceFile);
+    await aliceFile.addValue(bobCardPath);
+    await (await userA.$('//div[@role="dialog"]//*[contains(., "読み込みました")]')).waitForDisplayed({ timeout: 5000 });
+    await (await userA.$('//div[@role="dialog"]//img[@alt="読み込んだカード画像"]')).waitForDisplayed({ timeout: 5000 });
+    assert.strictEqual(await (await userA.$('//div[@role="dialog"]//textarea')).isExisting(), false, 'No code text box while a card image is loaded');
+    await (await userA.$('//div[@role="dialog"]//button[contains(., "追加する") and not(@disabled)]')).click();
+    await (await userA.$('//*[contains(., "Bob さんを追加しました")]')).waitForDisplayed({ timeout: 8000 });
+    fs.rmSync(bobCardPath, { force: true });
+    console.log('Alice added Bob from his card image. (No invite-code text / clipboard was used for registration.)');
 
     console.log('Step 5: Waiting for QUIC connection and Online status on both sides...');
     try {
@@ -421,6 +546,7 @@ async function run() {
     const clearedCheck = await userA.$(`//div[contains(@class, "selectable")]//*[contains(., "${testMsgA}")]`);
     await clearedCheck.waitForExist({ reverse: true, timeout: 5000 });
     console.log('/clear local chat history wipe verified!');
+
 
     console.log('ALL E2E MULTIREMOTE TESTS PASSED!');
   } finally {

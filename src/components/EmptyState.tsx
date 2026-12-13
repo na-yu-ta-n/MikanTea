@@ -6,11 +6,13 @@ export default function EmptyState({
   t,
   copying,
   onCopyInvite,
+  onShareCard,
   onAddFriend,
 }: {
   t: Dict;
   copying?: boolean;
   onCopyInvite: () => void;
+  onShareCard: () => void;
   onAddFriend: () => void;
 }) {
   const steps = [
@@ -40,11 +42,15 @@ export default function EmptyState({
             <Icon name="copy" size={16} />
             {copying ? t.empty.copyingMine : t.empty.copyMine}
           </Button>
-          <Button variant="primary" onClick={onAddFriend}>
-            <Icon name="userPlus" size={16} />
-            {t.empty.addFriend}
+          <Button variant="secondary" onClick={onShareCard}>
+            <Icon name="share" size={16} />
+            {t.empty.shareCard}
           </Button>
         </div>
+        <Button variant="primary" block onClick={onAddFriend}>
+          <Icon name="userPlus" size={16} />
+          {t.empty.addFriend}
+        </Button>
       </div>
     </div>
   );

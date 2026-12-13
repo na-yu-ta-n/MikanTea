@@ -14,6 +14,7 @@ interface Props {
   activePk: string | null;
   onSelect: (pk: string) => void;
   onAdd: () => void;
+  onShare: () => void;
   onEditProfile: () => void;
   onSettings: () => void;
 }
@@ -41,6 +42,7 @@ export default function Sidebar({
   activePk,
   onSelect,
   onAdd,
+  onShare,
   onEditProfile,
   onSettings,
 }: Props) {
@@ -48,7 +50,10 @@ export default function Sidebar({
     <aside className="flex w-80 shrink-0 flex-col border-r border-line bg-surface">
       <div className="flex items-center justify-between px-5 pt-5 pb-2">
         <h1 className="text-lg font-bold tracking-tight">{t.sidebar.title}</h1>
-        <IconButton icon="userPlus" label={t.sidebar.addFriend} onClick={onAdd} />
+        <div className="flex items-center gap-0.5">
+          <IconButton icon="share" label={t.sidebar.shareProfile} onClick={onShare} />
+          <IconButton icon="userPlus" label={t.sidebar.addFriend} onClick={onAdd} />
+        </div>
       </div>
 
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5 py-2" aria-label={t.sidebar.title}>

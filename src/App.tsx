@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errCode } from "./api";
 import ChatView from "./components/ChatView";
-import { AddFriendDialog, PeerDialog, ProfileDialog } from "./components/Dialogs";
-import { generateBusinessCardPng } from "./utils/businessCard";
+import { AddFriendDialog, PeerDialog, ProfileDialog, ShareProfileDialog } from "./components/Dialogs";
 import EmptyState from "./components/EmptyState";
 import Onboarding from "./components/Onboarding";
 import SettingsDialog from "./components/SettingsDialog";
@@ -20,7 +19,7 @@ import {
 } from "./types";
 
 type Phase = "loading" | "error" | "onboarding" | "ready";
-type DialogKind = "profile" | "settings" | "add" | "peer" | null;
+type DialogKind = "profile" | "settings" | "add" | "peer" | "share" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
@@ -342,23 +341,6 @@ export default function App() {
     }
   };
 
-  const downloadBusinessCard = async () => {
-    if (!profile) return;
-    try {
-      const code = await api.createInvite(profile);
-      const blob = await generateBusinessCardPng(profile, selfPk, code);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `mikantea-card-${(profile.displayName || "user").replace(/[^\w-]/g, "_")}.png`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast(t.common.copied);
-    } catch {
-      showToast(t.common.genericError);
-    }
-  };
-
   const addFriend = async (code: string): Promise<string | null> => {
     try {
       const c = await api.addContact(code.trim());
@@ -509,6 +491,7 @@ export default function App() {
         activePk={activePk}
         onSelect={setActivePk}
         onAdd={() => setDialog("add")}
+        onShare={() => setDialog("share")}
         onEditProfile={() => setDialog("profile")}
         onSettings={() => setDialog("settings")}
       />
@@ -533,6 +516,7 @@ export default function App() {
             t={t}
             copying={copyingInvite}
             onCopyInvite={() => void copyInvite()}
+            onShareCard={() => setDialog("share")}
             onAddFriend={() => setDialog("add")}
           />
         )}
@@ -540,7 +524,6 @@ export default function App() {
 
       {dialog === "profile" && (
         <ProfileDialog
-          onDownloadCard={() => void downloadBusinessCard()}
           t={t}
           profile={profile}
           selfPk={selfPk}
@@ -553,6 +536,15 @@ export default function App() {
         />
       )}
       {dialog === "add" && <AddFriendDialog t={t} onAdd={addFriend} onClose={() => setDialog(null)} />}
+      {dialog === "share" && profile && (
+        <ShareProfileDialog
+          t={t}
+          profile={profile}
+          selfPk={selfPk}
+          onToast={showToast}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === "peer" && activeContact && (
         <PeerDialog
           t={t}

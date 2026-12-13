@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { extractInviteFromPng } from "../utils/businessCard";
+import { extractInviteFromPng, generateProfileCardPng } from "../utils/profileCard";
 import { api } from "../api";
 import type { Dict } from "../i18n";
 import { Contact, Profile, contactName } from "../types";
@@ -13,14 +13,12 @@ export function ProfileDialog({
   profile,
   selfPk,
   onSave,
-  onDownloadCard,
   onClose,
 }: {
   t: Dict;
   profile: Profile;
   selfPk: string;
   onSave: (p: Profile) => Promise<void>;
-  onDownloadCard?: () => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Profile>(profile);
@@ -44,11 +42,6 @@ export function ProfileDialog({
         >
           {t.common.save}
         </Button>
-        {onDownloadCard && (
-          <Button variant="secondary" block onClick={onDownloadCard}>
-            🪪 PNG
-          </Button>
-        )}
       </div>
     </Modal>
   );
@@ -182,24 +175,35 @@ export function AddFriendDialog({
 }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [card, setCard] = useState<{ url: string; code: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => { if (card) URL.revokeObjectURL(card.url); }, [card]);
 
   const loadCard = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
-    const extracted = await extractInviteFromPng(file);
+    setNote(null);
+    const extracted = await extractInviteFromPng(file).catch(() => null);
     if (!extracted) {
-      setError(t.add.invalidCode);
+      setError(t.add.imageInvalid);
       return;
     }
-    setCode(extracted);
+    // Show the card itself, not the raw code string: registration below uses the image.
+    setCode("");
+    setCard({ url: URL.createObjectURL(file), code: extracted });
+    setNote(t.add.imageLoaded);
   };
 
   const paste = async () => {
     try {
       setCode((await navigator.clipboard.readText()).trim());
+      setCard(null);
       setError(null);
+      setNote(null);
     } catch {
       /* clipboard access denied: the user can still paste with Ctrl+V */
     }
@@ -207,48 +211,197 @@ export function AddFriendDialog({
 
   const submit = async () => {
     setBusy(true);
-    setError(await onAdd(code));
+    setError(await onAdd(card ? card.code : code));
     setBusy(false);
   };
 
   return (
     <Modal title={t.add.title} onClose={onClose}>
-      <div className="space-y-4">
+      <div
+        className={`space-y-4 rounded-2xl ${dragging ? "ring-2 ring-accent ring-offset-4 ring-offset-surface" : ""}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          void loadCard(e.dataTransfer.files?.[0]);
+        }}
+      >
         <p className="text-sm text-muted">{t.add.body}</p>
-        <textarea
-          className={`${inputClass} resize-none font-mono text-xs`}
-          rows={4}
-          value={code}
-          onChange={(e) => {
-            setCode(e.target.value);
-            setError(null);
-          }}
-          placeholder={t.add.placeholder}
-          spellCheck={false}
-          autoFocus
-        />
+        {card ? (
+          <div className="space-y-2">
+            <img
+              src={card.url}
+              alt={t.add.loadedCardAlt}
+              draggable={false}
+              className="w-full rounded-2xl border border-line shadow-card"
+            />
+            <Button variant="ghost" block onClick={() => { setCard(null); setNote(null); }}>
+              {t.add.clearCard}
+            </Button>
+          </div>
+        ) : (
+          <textarea
+            className={`${inputClass} resize-none font-mono text-xs`}
+            rows={4}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setError(null);
+              setNote(null);
+            }}
+            placeholder={t.add.placeholder}
+            spellCheck={false}
+            autoFocus
+          />
+        )}
         {error && <p className="rounded-xl bg-danger-soft p-3 text-xs text-danger">{error}</p>}
-        <div className="flex flex-wrap gap-2">
+        {note && !error && <p className="rounded-xl bg-accent-soft p-3 text-xs text-accent">{note}</p>}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png"
+          className="hidden"
+          onChange={(e) => {
+            void loadCard(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" onClick={() => void paste()}>
+            <Icon name="copy" size={16} />
             {t.add.paste}
           </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png"
-            className="hidden"
-            onChange={(e) => {
-              void loadCard(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
           <Button variant="secondary" onClick={() => fileRef.current?.click()}>
-            🪪 PNG
-          </Button>
-          <Button variant="primary" className="flex-1" disabled={!code.trim() || busy} onClick={() => void submit()}>
-            {t.add.submit}
+            <Icon name="file" size={16} />
+            {t.add.loadImage}
           </Button>
         </div>
+        <p className="text-center text-xs text-muted">{t.add.dropHint}</p>
+        <Button variant="primary" block disabled={!(card || code.trim()) || busy} onClick={() => void submit()}>
+          {t.add.submit}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/* ─────────── Share my profile ─────────── */
+
+export function ShareProfileDialog({
+  t,
+  profile,
+  selfPk,
+  onToast,
+  onClose,
+}: {
+  t: Dict;
+  profile: Profile;
+  selfPk: string;
+  onToast: (msg: string) => void;
+  onClose: () => void;
+}) {
+  const [code, setCode] = useState<string | null>(null);
+  const [card, setCard] = useState<{ blob: Blob; url: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | null = null;
+    (async () => {
+      try {
+        const c = await api.createInvite(profile);
+        const blob = await generateProfileCardPng(profile, selfPk, c, {
+          label: t.share.cardLabel,
+          footer: t.share.cardFooter,
+        });
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setCode(c);
+        setCard({ blob, url });
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [profile, selfPk, t]);
+
+  const copyCode = async () => {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      onToast(t.share.codeCopied);
+    } catch {
+      onToast(t.common.genericError);
+    }
+  };
+
+  const saveCard = () => {
+    if (!card) return;
+    const file = `MikanTea-${(profile.displayName.trim() || "profile").replace(/[\\/:*?"<>|\s]+/g, "_")}.png`;
+    const a = document.createElement("a");
+    a.href = card.url;
+    a.download = file;
+    a.click();
+    onToast(t.share.cardSaved(file));
+  };
+
+  const copyCard = async () => {
+    if (!card) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": card.blob })]);
+      onToast(t.share.cardCopied);
+    } catch {
+      onToast(t.share.cardCopyUnsupported);
+    }
+  };
+
+  return (
+    <Modal title={t.share.title} onClose={onClose} width="max-w-xl">
+      <div className="space-y-5">
+        <p className="text-sm text-muted">{t.share.body}</p>
+
+        <section className="space-y-2">
+          <div className="text-sm font-semibold">1. {t.share.codeTitle}</div>
+          <p className="text-xs text-muted">{t.share.codeBody}</p>
+          <Button variant="secondary" block disabled={!code} onClick={() => void copyCode()}>
+            <Icon name="copy" size={16} />
+            {code ? t.share.copyCode : t.share.preparing}
+          </Button>
+        </section>
+
+        <section className="space-y-2 border-t border-line pt-4">
+          <div className="text-sm font-semibold">2. {t.share.cardTitle}</div>
+          <p className="text-xs text-muted">{t.share.cardBody}</p>
+          {card ? (
+            <img
+              src={card.url}
+              alt={t.share.cardLabel}
+              draggable={false}
+              className="w-full rounded-2xl border border-line shadow-card"
+            />
+          ) : (
+            <div className="flex aspect-[1200/630] w-full items-center justify-center rounded-2xl bg-subtle text-xs text-muted">
+              {failed ? t.common.genericError : t.share.preparing}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="primary" disabled={!card} onClick={saveCard}>
+              <Icon name="download" size={16} />
+              {t.share.saveCard}
+            </Button>
+            <Button variant="secondary" disabled={!card} onClick={() => void copyCard()}>
+              <Icon name="copy" size={16} />
+              {t.share.copyCard}
+            </Button>
+          </div>
+        </section>
       </div>
     </Modal>
   );
