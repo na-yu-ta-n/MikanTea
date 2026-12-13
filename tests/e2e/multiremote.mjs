@@ -47,6 +47,21 @@ function readCardInvite(png) {
   return null;
 }
 
+function stripPngTextChunks(png) {
+  const chunks = [png.subarray(0, 8)];
+  let off = 8;
+  while (off + 12 <= png.length) {
+    const len = png.readUInt32BE(off);
+    const type = png.toString('ascii', off + 4, off + 8);
+    if (type !== 'tEXt') {
+      chunks.push(png.subarray(off, off + 12 + len));
+    }
+    if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  return Buffer.concat(chunks);
+}
+
 function makePng(w, h, pixel) {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
@@ -326,7 +341,9 @@ async function run() {
 
     console.log('Step 4: Bob and Alice register each other ONLY from the card images...');
     setClipboardText('clipboard-is-NOT-an-invite-code'); // registration below must not depend on the clipboard
-    await bobFile.addValue(savedPath);
+    const strippedPath = path.join(baseTmp, 'stripped-alice.png');
+    fs.writeFileSync(strippedPath, stripPngTextChunks(fs.readFileSync(savedPath)));
+    await bobFile.addValue(strippedPath);
     await (await userB.$('//div[@role="dialog"]//*[contains(., "読み込みました")]')).waitForDisplayed({ timeout: 5000 });
     // The loaded CARD IMAGE is shown; the raw invite-code text box is gone (so it can't be a paste-the-code registration).
     await (await userB.$('//div[@role="dialog"]//img[@alt="読み込んだカード画像"]')).waitForDisplayed({ timeout: 5000 });

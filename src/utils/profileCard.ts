@@ -77,23 +77,41 @@ export async function extractInviteFromPng(file: Blob): Promise<string | null> {
   }
 
   // Fallback: decode QR code from image pixels (works even after SNS recompression strips metadata)
-  const bmp = await createImageBitmap(file).catch(() => null);
-  if (!bmp) return null;
+  const url = URL.createObjectURL(file);
   try {
+    const img = await loadImage(url);
+    if (!img || img.width === 0 || img.height === 0) return null;
     const canvas = document.createElement("canvas");
-    canvas.width = bmp.width;
-    canvas.height = bmp.height;
+    canvas.width = img.width;
+    canvas.height = img.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(bmp, 0, 0);
-    const imgData = ctx.getImageData(0, 0, bmp.width, bmp.height);
-    const qr = jsQR(imgData.data, bmp.width, bmp.height);
+    ctx.drawImage(img, 0, 0);
+    const imgData = ctx.getImageData(0, 0, img.width, img.height);
+    const qr = jsQR(imgData.data, img.width, img.height, { inversionAttempts: "dontInvert" });
     if (qr?.data && qr.data.startsWith("mikan1:")) {
       return qr.data.trim();
     }
+    // Retry on cropped right-half region (helps when SNS resizes/compresses the full card)
+    const rx = Math.floor(img.width * 0.5);
+    const rw = img.width - rx;
+    const rh = img.height;
+    const crop = document.createElement("canvas");
+    crop.width = rw * 2;
+    crop.height = rh * 2;
+    const cctx = crop.getContext("2d");
+    if (cctx) {
+      cctx.imageSmoothingEnabled = false;
+      cctx.drawImage(img, rx, 0, rw, rh, 0, 0, crop.width, crop.height);
+      const cData = cctx.getImageData(0, 0, crop.width, crop.height);
+      const qr2 = jsQR(cData.data, crop.width, crop.height, { inversionAttempts: "dontInvert" });
+      if (qr2?.data && qr2.data.startsWith("mikan1:")) {
+        return qr2.data.trim();
+      }
+    }
     return null;
   } finally {
-    bmp.close();
+    URL.revokeObjectURL(url);
   }
 }
 
@@ -250,24 +268,25 @@ export async function generateProfileCardPng(
   ctx.stroke();
 
   // QR code on the right side (survives SNS recompression / metadata stripping)
-  const QR_SIZE = 210;
-  const qx = W - 96 - QR_SIZE;
-  const qy = 200;
   const qrCanvas = document.createElement("canvas");
   await QRCode.toCanvas(qrCanvas, qrCodeText || inviteCode, {
-    width: QR_SIZE,
-    margin: 2,
-    errorCorrectionLevel: "M",
-    color: { dark: "#1f2937", light: "#ffffff" },
+    scale: 3,
+    margin: 4,
+    errorCorrectionLevel: "L",
+    color: { dark: "#000000", light: "#ffffff" },
   });
+  const QR_SIZE = qrCanvas.width;
+  const qx = W - 96 - QR_SIZE;
+  const qy = 180;
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.fillStyle = "#ffffff";
   roundRect(ctx, qx - 8, qy - 8, QR_SIZE + 16, QR_SIZE + 16, 16);
   ctx.fill();
   ctx.strokeStyle = "#f3e4d0";
   ctx.lineWidth = 2;
   ctx.stroke();
-  ctx.drawImage(qrCanvas, qx, qy, QR_SIZE, QR_SIZE);
+  ctx.drawImage(qrCanvas, qx, qy);
   ctx.restore();
 
   // Name (shrinks to fit) and bio
@@ -301,12 +320,12 @@ export async function generateProfileCardPng(
 
   // Footer instruction
   ctx.fillStyle = "#fff4e2";
-  roundRect(ctx, 96, H - 176, W - 192, 64, 18);
+  roundRect(ctx, 96, H - 140, W - 192, 56, 16);
   ctx.fill();
   ctx.fillStyle = "#b86a0c";
-  ctx.font = `600 24px ${FONT}`;
+  ctx.font = `600 22px ${FONT}`;
   ctx.textAlign = "center";
-  ctx.fillText(labels.footer, W / 2, H - 144);
+  ctx.fillText(labels.footer, W / 2, H - 112);
   ctx.textAlign = "left";
 
   const raw = await new Promise<Blob>((resolve, reject) =>
