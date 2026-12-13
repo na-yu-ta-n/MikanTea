@@ -23,7 +23,7 @@ type DialogKind = "profile" | "settings" | "add" | "peer" | "share" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.0.4";
 
 function isNewerVersion(latestTag: string, current: string): boolean {
   const parse = (v: string) =>
