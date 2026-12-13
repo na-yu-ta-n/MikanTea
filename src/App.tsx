@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, errCode } from "./api";
 import ChatView from "./components/ChatView";
 import { AddFriendDialog, PeerDialog, ProfileDialog } from "./components/Dialogs";
+import { generateBusinessCardPng } from "./utils/businessCard";
 import EmptyState from "./components/EmptyState";
 import Onboarding from "./components/Onboarding";
 import SettingsDialog from "./components/SettingsDialog";
@@ -23,7 +24,7 @@ type DialogKind = "profile" | "settings" | "add" | "peer" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 
 function isNewerVersion(latestTag: string, current: string): boolean {
   const parse = (v: string) =>
@@ -341,6 +342,23 @@ export default function App() {
     }
   };
 
+  const downloadBusinessCard = async () => {
+    if (!profile) return;
+    try {
+      const code = await api.createInvite(profile);
+      const blob = await generateBusinessCardPng(profile, selfPk, code);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `mikantea-card-${(profile.displayName || "user").replace(/[^\w-]/g, "_")}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(t.common.copied);
+    } catch {
+      showToast(t.common.genericError);
+    }
+  };
+
   const addFriend = async (code: string): Promise<string | null> => {
     try {
       const c = await api.addContact(code.trim());
@@ -522,6 +540,7 @@ export default function App() {
 
       {dialog === "profile" && (
         <ProfileDialog
+          onDownloadCard={() => void downloadBusinessCard()}
           t={t}
           profile={profile}
           selfPk={selfPk}

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { extractInviteFromPng } from "../utils/businessCard";
 import { api } from "../api";
 import type { Dict } from "../i18n";
 import { Contact, Profile, contactName } from "../types";
@@ -12,12 +13,14 @@ export function ProfileDialog({
   profile,
   selfPk,
   onSave,
+  onDownloadCard,
   onClose,
 }: {
   t: Dict;
   profile: Profile;
   selfPk: string;
   onSave: (p: Profile) => Promise<void>;
+  onDownloadCard?: () => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Profile>(profile);
@@ -41,6 +44,11 @@ export function ProfileDialog({
         >
           {t.common.save}
         </Button>
+        {onDownloadCard && (
+          <Button variant="secondary" block onClick={onDownloadCard}>
+            🪪 PNG
+          </Button>
+        )}
       </div>
     </Modal>
   );
@@ -175,6 +183,18 @@ export function AddFriendDialog({
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const loadCard = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    const extracted = await extractInviteFromPng(file);
+    if (!extracted) {
+      setError(t.add.invalidCode);
+      return;
+    }
+    setCode(extracted);
+  };
 
   const paste = async () => {
     try {
@@ -208,9 +228,22 @@ export function AddFriendDialog({
           autoFocus
         />
         {error && <p className="rounded-xl bg-danger-soft p-3 text-xs text-danger">{error}</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => void paste()}>
             {t.add.paste}
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png"
+            className="hidden"
+            onChange={(e) => {
+              void loadCard(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          <Button variant="secondary" onClick={() => fileRef.current?.click()}>
+            🪪 PNG
           </Button>
           <Button variant="primary" className="flex-1" disabled={!code.trim() || busy} onClick={() => void submit()}>
             {t.add.submit}
