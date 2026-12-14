@@ -61,6 +61,41 @@ export default function SettingsDialog({
   const [nat, setNat] = useState<NatDiagnosis | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [relayInput, setRelayInput] = useState("");
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const checkForUpdates = async () => {
+    setCheckingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      const res = await fetch("https://api.github.com/repos/na-yu-ta-n/MikanTea/releases/latest", {
+        headers: { Accept: "application/vnd.github+json" },
+      });
+      if (!res.ok) {
+        setUpdateStatus(locale === "ja" ? `確認に失敗しました (HTTP ${res.status})` : `Check failed (HTTP ${res.status})`);
+        return;
+      }
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const latest = (data.tag_name ?? "").replace(/^v/i, "");
+      if (!latest) {
+        setUpdateStatus(locale === "ja" ? "リリース情報を取得できませんでした" : "No release info found");
+        return;
+      }
+      if (latest === "1.0.8") {
+        setUpdateStatus(locale === "ja" ? `最新バージョン (v1.0.8) です` : `Up to date (v1.0.8)`);
+      } else {
+        setUpdateStatus(
+          locale === "ja"
+            ? `最新リリース: ${data.tag_name}（現在 v1.0.8）`
+            : `Latest release: ${data.tag_name} (current v1.0.8)`
+        );
+      }
+    } catch {
+      setUpdateStatus(locale === "ja" ? "GitHub へ接続できませんでした" : "Could not reach GitHub");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   // Security
   const [phrase, setPhrase] = useState<string | null>(null);
@@ -422,6 +457,21 @@ export default function SettingsDialog({
               <div className="selectable break-all rounded-lg bg-surface p-2 font-mono text-[11px]">{selfPk}</div>
             </div>
           </details>
+        </Section>
+        <Section title={locale === "ja" ? "アプリ情報・更新" : "App & Updates"}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted">MikanTea Party v1.0.8</span>
+            <Button variant="secondary" disabled={checkingUpdate} onClick={() => void checkForUpdates()}>
+              {checkingUpdate
+                ? locale === "ja"
+                  ? "確認中…"
+                  : "Checking…"
+                : locale === "ja"
+                  ? "更新を確認する"
+                  : "Check for updates"}
+            </Button>
+          </div>
+          {updateStatus && <p className="text-xs text-muted">{updateStatus}</p>}
         </Section>
       </div>
     </Modal>

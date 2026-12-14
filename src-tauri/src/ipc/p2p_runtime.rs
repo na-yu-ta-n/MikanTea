@@ -700,6 +700,9 @@ pub async fn start_p2p_node(
                         }
                     }
 
+                    for addr in &candidates {
+                        punch_udp_hole(&punch_connect, *addr);
+                    }
                     let mut connected = false;
                     for addr in candidates {
                         punch_udp_hole(&punch_connect, addr);
@@ -707,7 +710,7 @@ pub async fn start_p2p_node(
                             continue;
                         };
                         if let Ok(Ok(conn)) =
-                            tokio::time::timeout(Duration::from_secs(3), connecting).await
+                            tokio::time::timeout(Duration::from_millis(1500), connecting).await
                         {
                             if let Ok(authed_pk) =
                                 handshake_initiator(&conn, &identity, &pk).await
