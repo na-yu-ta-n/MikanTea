@@ -172,6 +172,29 @@ fn build_offer_from_path(path: &Path) -> Result<TransferOffer, String> {
 /// store in encrypted SQLite, and send ONLY metadata over QUIC control stream.
 /// Zero payload bytes are sent until receiver clicks Accept.
 #[tauri::command]
+pub async fn send_files_bundle_offer(
+    app: AppHandle,
+    state: State<'_, P2pState>,
+    peer_pk_hex: String,
+    file_paths: Vec<String>,
+) -> Result<ChatMessageRecord, String> {
+    if file_paths.len() == 1 {
+        return send_file_offer(app, state, peer_pk_hex, file_paths[0].clone()).await;
+    }
+    let bundle_dir = std::env::temp_dir().join(format!("mikantea-bundle-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&bundle_dir).map_err(|e| e.to_string())?;
+    for raw in &file_paths {
+        let src = PathBuf::from(raw);
+        let Some(name) = src.file_name() else { continue };
+        let dst = bundle_dir.join(name);
+        if std::fs::hard_link(&src, &dst).is_err() {
+            std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+        }
+    }
+    send_file_offer(app, state, peer_pk_hex, bundle_dir.to_string_lossy().to_string()).await
+}
+
+#[tauri::command]
 pub async fn send_file_offer(
     app: AppHandle,
     state: State<'_, P2pState>,

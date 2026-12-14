@@ -23,6 +23,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ipc::get_bootstrap,
             ipc::save_setting,
+            ipc::read_card_file_bytes,
             ipc::save_nostr_relays,
             ipc::save_profile,
             ipc::generate_identity,
@@ -41,6 +42,7 @@ pub fn run() {
             ipc::get_online_peers,
             ipc::send_chat_message,
             ipc::send_file_offer,
+            ipc::send_files_bundle_offer,
             ipc::accept_file_transfer,
             ipc::reject_file_transfer,
             ipc::consume_e2e_dialog_path,

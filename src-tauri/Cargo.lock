@@ -2617,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "mikan-tea-party"
-version = "1.0.8"
+version = "1.0.10"
 dependencies = [
  "argon2",
  "base64 0.22.1",

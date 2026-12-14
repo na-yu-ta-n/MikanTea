@@ -44,8 +44,11 @@ export const api = {
 
   prepareOffer: (filePath: string) =>
     invoke<TransferOfferDto>("prepare_file_offer", { filePath }),
+  readCardFileBytes: (path: string) => invoke<number[]>("read_card_file_bytes", { path }),
   sendFileOffer: (peerPkHex: string, filePath: string) =>
     invoke<ChatRecord>("send_file_offer", { peerPkHex, filePath }),
+  sendFilesBundleOffer: (peerPkHex: string, filePaths: string[]) =>
+    invoke<ChatRecord>("send_files_bundle_offer", { peerPkHex, filePaths }),
   acceptFileTransfer: (transferId: string, destDir: string) =>
     invoke<void>("accept_file_transfer", { transferId, destDir }),
   rejectFileTransfer: (transferId: string) =>

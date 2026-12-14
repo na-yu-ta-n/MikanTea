@@ -23,7 +23,7 @@ type DialogKind = "profile" | "settings" | "add" | "peer" | "share" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
-const APP_VERSION = "1.0.9";
+const APP_VERSION = "1.0.10";
 
 function isNewerVersion(latestTag: string, current: string): boolean {
   const parse = (v: string) =>
@@ -135,6 +135,16 @@ export default function App() {
       setPhase("error");
     }
   }, [enterReady]);
+
+  useEffect(() => {
+    const onCtx = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onCtx);
+    return () => window.removeEventListener("contextmenu", onCtx);
+  }, []);
 
   useEffect(() => {
     void boot();
@@ -412,9 +422,12 @@ export default function App() {
   /** Phase 1 of the transfer protocol: only metadata is prepared & sent. Zero payload bytes sent. */
   const sendPaths = async (paths: string[]) => {
     if (!activePk) return;
-    for (const path of paths) {
+    if (paths.length > 0) {
       try {
-        const rec = await api.sendFileOffer(activePk, path);
+        const rec =
+          paths.length > 1
+            ? await api.sendFilesBundleOffer(activePk, paths)
+            : await api.sendFileOffer(activePk, paths[0]);
         setHistory((h) => ({ ...h, [activePk]: [...(h[activePk] ?? []), rec] }));
       } catch {
         showToast(t.common.genericError);

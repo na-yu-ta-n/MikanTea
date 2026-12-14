@@ -1,3 +1,4 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useRef, useState } from "react";
 import { extractInviteFromPng, generateProfileCardPng } from "../utils/profileCard";
 import { api } from "../api";
@@ -182,6 +183,38 @@ export function AddFriendDialog({
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => { if (card) URL.revokeObjectURL(card.url); }, [card]);
+
+  useEffect(() => {
+    const unlistenPromise = getCurrentWebview().onDragDropEvent(async (e) => {
+      if (e.payload.type === "enter" || e.payload.type === "over") {
+        setDragging(true);
+      } else if (e.payload.type === "leave") {
+        setDragging(false);
+      } else if (e.payload.type === "drop") {
+        setDragging(false);
+        const path = e.payload.paths?.[0];
+        if (!path) return;
+        try {
+          const bytes = await api.readCardFileBytes(path);
+          const blob = new Blob([new Uint8Array(bytes)], { type: "image/png" });
+          const extracted = await extractInviteFromPng(blob).catch(() => null);
+          if (!extracted) {
+            setError(t.add.imageInvalid);
+            return;
+          }
+          setError(null);
+          setCode("");
+          setCard({ url: URL.createObjectURL(blob), code: extracted });
+          setNote(t.add.imageLoaded);
+        } catch {
+          setError(t.add.imageInvalid);
+        }
+      }
+    });
+    return () => {
+      void unlistenPromise.then((u) => u());
+    };
+  }, [t]);
 
   const loadCard = async (file: File | undefined) => {
     if (!file) return;

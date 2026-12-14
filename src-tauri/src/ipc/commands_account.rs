@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 use crate::core_crypto::{compute_safety_emojis, EncryptedKeyBackup, NodeIdentity};
 use crate::core_signaling::{InviteTicket, PublicProfile};
 use crate::storage::{
@@ -66,6 +66,11 @@ pub async fn save_nostr_relays(
     *state.nostr_relays.lock().await = cleaned.clone();
     state.reconnect_wake.notify_one();
     Ok(cleaned)
+}
+
+#[tauri::command]
+pub fn read_card_file_bytes(path: String) -> Result<Vec<u8>, String> {
+    std::fs::read(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

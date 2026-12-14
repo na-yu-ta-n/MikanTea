@@ -81,13 +81,13 @@ export default function SettingsDialog({
         setUpdateStatus(locale === "ja" ? "リリース情報を取得できませんでした" : "No release info found");
         return;
       }
-      if (latest === "1.0.9") {
-        setUpdateStatus(locale === "ja" ? `最新バージョン (v1.0.9) です` : `Up to date (v1.0.9)`);
+      if (latest === "1.0.10") {
+        setUpdateStatus(locale === "ja" ? `最新バージョン (v1.0.10) です` : `Up to date (v1.0.10)`);
       } else {
         setUpdateStatus(
           locale === "ja"
-            ? `最新リリース: ${data.tag_name}（現在 v1.0.9）`
-            : `Latest release: ${data.tag_name} (current v1.0.9)`
+            ? `最新リリース: ${data.tag_name}（現在 v1.0.10）`
+            : `Latest release: ${data.tag_name} (current v1.0.10)`
         );
       }
     } catch {
@@ -460,7 +460,7 @@ export default function SettingsDialog({
         </Section>
         <Section title={locale === "ja" ? "アプリ情報・更新" : "App & Updates"}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted">MikanTea Party v1.0.9</span>
+            <span className="text-xs text-muted">MikanTea Party v1.0.10</span>
             <Button variant="secondary" disabled={checkingUpdate} onClick={() => void checkForUpdates()}>
               {checkingUpdate
                 ? locale === "ja"
