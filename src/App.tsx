@@ -23,7 +23,7 @@ type DialogKind = "profile" | "settings" | "add" | "peer" | "share" | null;
 
 const asLocale = (v: string | null): Locale | null => (v === "ja" || v === "en" ? v : null);
 
-const APP_VERSION = "1.0.8";
+const APP_VERSION = "1.0.9";
 
 function isNewerVersion(latestTag: string, current: string): boolean {
   const parse = (v: string) =>
@@ -493,6 +493,12 @@ export default function App() {
         onAdd={() => setDialog("add")}
         onShare={() => setDialog("share")}
         onEditProfile={() => setDialog("profile")}
+        onUpdateStatus={async (statusText) => {
+          if (!profile) return;
+          const next = { ...profile, statusText };
+          await api.saveProfile(next);
+          setProfile(next);
+        }}
         onSettings={() => setDialog("settings")}
       />
 

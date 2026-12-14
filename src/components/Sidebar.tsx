@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Dict } from "../i18n";
 import { formatTime } from "../format";
 import { ChatRecord, Contact, Profile, contactName } from "../types";
@@ -16,6 +17,7 @@ interface Props {
   onAdd: () => void;
   onShare: () => void;
   onEditProfile: () => void;
+  onUpdateStatus: (statusText: string) => Promise<void>;
   onSettings: () => void;
 }
 
@@ -44,8 +46,19 @@ export default function Sidebar({
   onAdd,
   onShare,
   onEditProfile,
+  onUpdateStatus,
   onSettings,
 }: Props) {
+  const [editingStatus, setEditingStatus] = useState(false);
+  const [statusDraft, setStatusDraft] = useState(profile.statusText);
+
+  const commitStatus = async () => {
+    setEditingStatus(false);
+    const trimmed = statusDraft.trim();
+    if (trimmed !== profile.statusText) {
+      await onUpdateStatus(trimmed);
+    }
+  };
   return (
     <aside className="flex w-80 shrink-0 flex-col border-r border-line bg-surface">
       <div className="flex items-center justify-between px-5 pt-5 pb-2">
@@ -107,19 +120,56 @@ export default function Sidebar({
       </nav>
 
       <div className="flex items-center gap-1 border-t border-line p-2.5">
-        <button
-          onClick={onEditProfile}
-          title={t.sidebar.editProfile}
-          className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2.5 py-2 text-left transition hover:bg-subtle"
-        >
-          <Avatar src={profile.avatarDataUrl} name={profile.displayName} seed={selfPk} size={38} />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold">{profile.displayName}</div>
-            <div className="truncate text-xs text-muted">
-              {profile.statusText || t.sidebar.editProfile}
-            </div>
+        <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-2.5 py-2">
+          <button
+            type="button"
+            onClick={onEditProfile}
+            title={t.sidebar.editProfile}
+            className="shrink-0 rounded-full transition hover:opacity-80"
+          >
+            <Avatar src={profile.avatarDataUrl} name={profile.displayName} seed={selfPk} size={38} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onEditProfile}
+              title={t.sidebar.editProfile}
+              className="block w-full truncate text-left text-sm font-semibold hover:underline"
+            >
+              {profile.displayName}
+            </button>
+            {editingStatus ? (
+              <input
+                className="mt-0.5 w-full rounded-md border border-line bg-bg px-1.5 py-0.5 text-xs outline-none focus:border-accent"
+                value={statusDraft}
+                maxLength={80}
+                placeholder={t.profile.statusPlaceholder}
+                autoFocus
+                onChange={(e) => setStatusDraft(e.target.value)}
+                onBlur={() => void commitStatus()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void commitStatus();
+                  else if (e.key === "Escape") {
+                    setStatusDraft(profile.statusText);
+                    setEditingStatus(false);
+                  }
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusDraft(profile.statusText);
+                  setEditingStatus(true);
+                }}
+                title={t.profile.status}
+                className="block w-full truncate text-left text-xs text-muted hover:text-ink"
+              >
+                {profile.statusText || t.profile.statusPlaceholder}
+              </button>
+            )}
           </div>
-        </button>
+        </div>
         <IconButton icon="sliders" label={t.sidebar.settings} onClick={onSettings} />
       </div>
     </aside>
